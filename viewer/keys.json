@@ -1,0 +1,5 @@
+{
+  "mod:viewer": {
+    "ctrl-s": "viewer.save"
+  }
+}

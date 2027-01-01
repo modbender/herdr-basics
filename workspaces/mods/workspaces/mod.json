@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "palette": [
+    { "title": "Browse folder…", "command": "workspaces.browse", "group": "Workspaces", "words": "open new workspace space" },
+    { "title": "Browse WSL folder…", "command": "workspaces.browse-wsl", "group": "Workspaces", "words": "open new workspace space ubuntu linux" }
+  ]
+}
