@@ -7,7 +7,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions, agents } from "herdr";
-import { distros, wslPath } from "./folders.js";
+import { distros, harmless, PROGRAMS, wslPath } from "./folders.js";
 import { anchor, arrange, FOLDERS, moveFolder, moveTo, prune, unanchor } from "./groups.js";
 import { ThreadList, mark, urgent } from "./threads.js";
 
@@ -103,7 +103,9 @@ function tone(t, status) {
 }
 
 // A WSL folder's own git: Windows' refuses repos there, as another user's.
-function git(args, { cwd, on, timeout }) {
+// It runs unasked, so a stranger's folder must not have it start programs.
+function git(words, { cwd, on, timeout }) {
+  const args = ["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", ...words];
   const wsl = !on && wslPath(cwd ?? "");
   return wsl ? exec("wsl.exe", ["-d", wsl.distro, "--cd", wsl.path, "--exec", "git", ...args], { timeout })
     : exec("git", args, { cwd, on, timeout });
@@ -382,7 +384,8 @@ export class SpaceList {
       for (const k of this.counts) {
         this.counts.delete(k);
         const [on, cwd] = JSON.parse(k);
-        const diff = await git(["--no-optional-locks", "diff", "--no-ext-diff", "--shortstat", "HEAD", "--", ":/", ":(top,exclude,attr:filter=lfs)"],
+        if (!harmless(await git(PROGRAMS, { cwd, on, timeout: 10000 }).catch(() => null))) continue;
+        const diff = await git(["--no-optional-locks", "diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--shortstat", "HEAD", "--", ":/", ":(top,exclude,attr:filter=lfs)"],
           { cwd, on, timeout: 10000 }).catch(() => null);
         if (diff?.code !== 0 || !this.git[k]) continue;
         const lines = ["insertion", "deletion"].map(w => Number(new RegExp(`(\\d+) ${w}`).exec(diff.stdout)?.[1] ?? 0));

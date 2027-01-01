@@ -17,6 +17,11 @@ export function spaceFor(folder) {
     ...(wsl ? { argv: ["wsl.exe", "-d", wsl.distro, "--cd", wsl.path] } : {}) };
 }
 
+// Settings with which git would start a program, or fetch over one, while it compares files.
+export const PROGRAMS = ["config", "--show-scope", "--name-only", "--includes", "--get-regexp", "^(filter\\..*\\.(clean|process)|extensions\\.partialclone|remote\\..*\\.promisor)$"];
+// Is there none from the folder itself? It may be a stranger's. LFS is fine: its files aren't compared.
+export const harmless = r => r?.code === 1 || (r?.code === 0 && r.stdout.trim().split(/\r?\n/).every(line => /^(?:system|global)\t|^\w+\tfilter\.lfs\.(?:clean|process)$/.test(line)));
+
 // `wsl.exe -l -q` prints UTF-16, read here as text with NULs. The default distro comes first.
 export function distros(stdout) {
   return stdout.replace(/[\0\uFEFF]/g, "").split(/\r?\n/).map(s => s.trim()).filter(s => s && !/^docker-desktop/i.test(s));
