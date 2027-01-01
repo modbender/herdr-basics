@@ -47,7 +47,7 @@ To take it out again: switch back to the earlier layout, then delete `layouts/wo
 
 ## Watch out
 
-- **The line counts run `git diff` unasked, and a folder can carry git settings that start programs** (a clean filter, `core.fsmonitor`). A clone never brings them, an unpacked archive can. So every call turns `core.fsmonitor` off, submodules aren't looked into, and a folder whose own settings name a filter other than LFS, or a partial clone, gets no counts (`harmless` in `folders.js`).
+- **The line counts run `git diff` unasked, and a folder can carry git settings that start programs** (a clean filter, `core.fsmonitor`). A clone never brings them, an unpacked archive can. So every call turns `core.fsmonitor` off, submodules aren't looked into, and LFS runs with empty commands, because git also looks at files left out of the comparison. A folder whose own settings name another filter, or a partial clone, gets no line counts and no ahead/behind numbers (`harmless` and `NO_LFS` in `folders.js`).
 - Folders exist only in this sidebar. Nothing on disk moves.
 - A folder's place can't be a number: workspaces come and go and are moved by Herdr. Keep the ids of the workspaces above it, and add those that come there later, but not while a move is still on its way.
 - Herdr can move a workspace only within its machine. Folders stand between this computer's workspaces; those of other machines follow.

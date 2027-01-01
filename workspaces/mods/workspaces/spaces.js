@@ -7,7 +7,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions, agents } from "herdr";
-import { distros, harmless, PROGRAMS, wslPath } from "./folders.js";
+import { distros, harmless, NO_LFS, SETTINGS, wslPath } from "./folders.js";
 import { anchor, arrange, FOLDERS, moveFolder, moveTo, prune, unanchor } from "./groups.js";
 import { ThreadList, mark, urgent } from "./threads.js";
 
@@ -354,9 +354,10 @@ export class SpaceList {
       }
       // The repo's own .git folder names it; a worktree's top differs from it.
       const top = r.stdout.replace(/\n$/, ""), repo = common.stdout.replace(/\n$/, "");
+      const safe = harmless(await git(SETTINGS, { cwd, on }));
       const [branch, counts] = await both(
         git(["symbolic-ref", "-q", "HEAD"], { cwd, on }),
-        git(["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd, on }),
+        safe ? git(["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd, on }) : { code: 1 },
       );
       const name = repoName(repo);
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
@@ -384,8 +385,8 @@ export class SpaceList {
       for (const k of this.counts) {
         this.counts.delete(k);
         const [on, cwd] = JSON.parse(k);
-        if (!harmless(await git(PROGRAMS, { cwd, on, timeout: 10000 }).catch(() => null))) continue;
-        const diff = await git(["--no-optional-locks", "diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--shortstat", "HEAD", "--", ":/", ":(top,exclude,attr:filter=lfs)"],
+        if (!harmless(await git(SETTINGS, { cwd, on, timeout: 10000 }).catch(() => null))) continue;
+        const diff = await git([...NO_LFS, "--no-optional-locks", "diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--shortstat", "HEAD", "--", ":/", ":(top,exclude,attr:filter=lfs)"],
           { cwd, on, timeout: 10000 }).catch(() => null);
         if (diff?.code !== 0 || !this.git[k]) continue;
         const lines = ["insertion", "deletion"].map(w => Number(new RegExp(`(\\d+) ${w}`).exec(diff.stdout)?.[1] ?? 0));
