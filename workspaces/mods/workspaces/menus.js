@@ -144,7 +144,7 @@ export class SidebarMenu {
     return [
       command("Rename", "square-pen", "space.rename"),
       // Explorer splits its command line at commas, and Herdr quotes only what holds a space.
-      ...(folder && window()?.platform === "windows" && !space.machine && !(folder.includes(",") && !/\s/.test(folder)) ? [{ label: "Open in Explorer", icon: "files", action: () => {
+      ...(folder && window()?.platform === "windows" && !space.machine && !(folder.includes(",") && !/[ \t]/.test(folder)) ? [{ label: "Open in Explorer", icon: "files", action: () => {
         // Explorer reports failure even when it opened the folder.
         exec("explorer.exe", [folder.replace(/\//g, "\\")]).catch(() => {});
         closeOverlay(props().overlay);

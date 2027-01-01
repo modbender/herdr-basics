@@ -105,7 +105,7 @@ function tone(t, status) {
 // A WSL folder's own git: Windows' refuses repos there, as another user's.
 // It runs unasked, so a stranger's folder must not have it start programs.
 function git(words, { cwd, on, timeout }) {
-  const args = ["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", ...words];
+  const args = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "diff.autoRefreshIndex=false", "-c", "safe.bareRepository=explicit", ...words];
   const wsl = !on && wslPath(cwd ?? "");
   return wsl ? exec("wsl.exe", ["-d", wsl.distro, "--cd", wsl.path, "--exec", "git", ...args], { timeout })
     : exec("git", args, { cwd, on, timeout });

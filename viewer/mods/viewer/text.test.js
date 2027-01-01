@@ -52,6 +52,7 @@ test("a link never leads to another server, nor carries a quote", () => {
 
 test("only pictures that hold all they show", () => {
   const ok = s => harmless(Uint8Array.from(s, c => c.charCodeAt(0))), svg = s => ok(`<?xml version="1.0"?><svg xmlns="x">${s}</svg>`);
+  expect(ok("\x1f\x8b\x08\x08\0\0\0\0\0\x03<svg >\0packed")).toBe(false);
   for (const s of ["\x89PNG\r\n", "\xff\xd8\xff\xe0", "GIF89a", "RIFF1234WEBPVP8 ", "BM12"]) expect(ok(s)).toBe(true);
   for (const s of ["", "hello", "\x1f\x8b\x08svgz", "RIFF1234AVI "]) expect(ok(s)).toBe(false);
   for (const s of ["<path d='M0 0'/>", '<image href="data:image/png;base64,AA"/>', '<a href="https://x"><text>image</text></a>', "<linearGradient/>"]) expect([s, svg(s)]).toEqual([s, true]);

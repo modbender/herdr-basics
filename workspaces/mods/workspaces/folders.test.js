@@ -17,5 +17,6 @@ test("a folder whose own settings start programs isn't compared", () => {
   expect(named("system\tfilter.lfs.clean", "global\tfilter.x.clean", "global\tremote.a.promisor", "local\tcore.bare", "local\tremote.origin.url", "local\tfilter.lfs.process", "local\tfilter.x.smudge", "command\tcore.fsmonitor")).toBe(true);
   for (const line of ["local\tfilter.bad.clean", "worktree\tfilter.bad.process", "local\tfilter.LFS.clean", "local\tfilter.lfs.x.clean", "local\tfilter.a\tb\uFFFD.clean", "local\tremote.origin.promisor", "local\tremote.a.b.partialclonefilter", "local\textensions.partialclone", "other\tfilter.a.clean"])
     expect([line, named("global\tfilter.lfs.clean", line)]).toEqual([line, false]);
+  expect(named("local\tx." + "y".repeat(1e6))).toBe(false); // cut off by Herdr, perhaps
   expect([harmless(null), harmless({ code: 128, stdout: "" }), harmless({ code: 1, stdout: "" })]).toEqual([false, false, false]);
 });

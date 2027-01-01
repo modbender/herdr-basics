@@ -11,6 +11,7 @@ export const canCopy = path => /^([a-z]:[\\/]|[\\/]{2})/i.test(path) && !odd(pat
 // Herdr draws whatever holds an SVG as one, under any name, and an SVG can name a file on another server.
 // `bytes` of a picture: may it be drawn? Only what is known, and an SVG only if its pictures are inside it.
 export function harmless(bytes) {
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) return false; // a packed SVG: Herdr would unpack it, this check can't
   const head = String.fromCharCode(...bytes.slice(0, 12));
   if (/^(?:\x89PNG|\xff\xd8\xff|GIF8|RIFF[\s\S]{4}WEBP|II\*\0|MM\0\*|BM|\0\0\x01\0)/.test(head)) return true;
   if (bytes.length > 1048576) return false;
