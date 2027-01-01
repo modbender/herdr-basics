@@ -1,5 +1,6 @@
 // Ctrl-clicked files: pictures and text open in this tab's viewer pane, sound and video in their player, the rest as usual.
 import { exec, focused, notify, panes, readTextFile, run, setShared, shared, spaces, terminalRows, window } from "herdr";
+import { ask, opened } from "./file-tabs.js";
 import { canCopy, explorerSplits, isPicture, opensOutside, same, withDrives } from "./text.js";
 
 // The rows on screen, where the click was.
@@ -34,11 +35,13 @@ export async function handleLink({ link, source }) {
   const tab = source.tab ?? focused()?.tab;
   if (!tab) return pass();
   const live = new Set(spaces().flatMap(s => s.tabs.map(x => x.id)));
-  const open = Object.fromEntries(Object.entries(shared("viewer.open") ?? {}).filter(([id]) => live.has(id)));
-  setShared("viewer.open", { ...open, [tab]: { path, line: link.line ?? null, column: link.column ?? null, at: Date.now() } });
-  const pane = panes().find(p => p.mod === "viewer" && p.tab === tab)?.pane;
+  setShared("viewer.open", Object.fromEntries(Object.entries(shared("viewer.open") ?? {}).filter(([id]) => live.has(id))));
+  const pane = panes().find(p => p.mod === "viewer" && p.tab === tab)?.pane, coming = Date.now() - splits[tab] < 1000;
+  // A viewer that was closed starts anew.
+  const files = pane || coming ? opened(tab)?.files ?? [] : [], known = files.find(f => same(f, path));
+  ask(tab, { files: known ? files : [...files, path], path: known ?? path, line: link.line ?? null, column: link.column ?? null });
   if (pane) run("pane.focus", { pane });
-  else if (!(Date.now() - splits[tab] < 1000)) {
+  else if (!coming) {
     splits[tab] = Date.now();
     run("pane.split", { direction: "right", ...(source.pane ? { pane: source.pane } : {}), mod: "viewer", props: { tab } });
   }

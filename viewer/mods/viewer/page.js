@@ -3,7 +3,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, TextView } from "gpui-base";
 import { props, settings, theme } from "herdr";
 import { parse } from "./blocks.js";
-import { copyPicture, dropCopies, dropCopy, fetchPicture, findFile } from "./picture.js";
+import { copyPicture, dropCopy, fetchPicture, findFile } from "./picture.js";
 import { formatted, isPicture } from "./text.js";
 import { highlight } from "./vendor/markdown-libs.js";
 
@@ -33,10 +33,14 @@ function portions(code) {
 export class Page {
   // `fails(why, cx)`: the text can't be shown formatted.
   constructor(path, { button, follows, fails }) {
-    Object.assign(this, { path, button, follows, fails, blocks: null, headings: [], anchors: {}, links: [], scroll: ScrollHandle.new(), assets: new Map(), folded: new Map(), fetching: 0, contents: false });
+    Object.assign(this, { path, button, follows, fails, blocks: null, headings: [], anchors: {}, links: [], scroll: ScrollHandle.new(), assets: new Map(), folded: new Map(), contents: false });
   }
 
-  close() { this.closed = true; this.scroll.release(); }
+  close() {
+    this.closed = true;
+    this.scroll.release();
+    for (const asset of this.assets.values()) if (asset) dropCopy(asset);
+  }
 
   // The file's text now. Its pictures are fetched as they turn up.
   show(text, cx) {
@@ -120,10 +124,7 @@ export class Page {
       } catch { this.assets.set(src, false); }
     };
     cx.spawn(async cx => {
-      this.fetching++;
       while (todo.length && !this.closed) { await Promise.all(todo.splice(0, 6).map(one)); cx.notify(); }
-      // Not while others are on their way: theirs would go too.
-      if (!--this.fetching && !this.closed) await dropCopies(tab, [...this.assets.values()].filter(Boolean));
     });
   }
 

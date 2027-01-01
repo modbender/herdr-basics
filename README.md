@@ -10,7 +10,7 @@ Herdr's own layouts stay as they are, and Ctrl+Shift+L switches between layouts,
 
 ![The viewer showing a README beside a terminal](viewer/preview.png)
 
-Ctrl+click a path in a terminal and the file opens in a pane next to it.
+Ctrl+click a path in a terminal and the file opens in a pane next to it. Each file you open gets its own tab.
 
 - Markdown looks the way it does on GitHub: alerts, tables, task lists, footnotes, folded sections, coloured code with a Copy button. Pictures from the web stay unloaded until you click Load.
 - Text and code open in an editor. Ctrl+S saves. If an agent changed the file in the meantime, the viewer asks before it overwrites anything, and unsaved text survives a closed pane or a restart.
@@ -23,6 +23,8 @@ Ctrl+click a path in a terminal and the file opens in a pane next to it.
 A layout whose sidebar lists each workspace with its agents and terminals below it. It replaces Herdr's separate Agents list, and its right-click menu has no worktree entries.
 
 You can sort workspaces into folders and drag both where you want them. These folders exist only in the sidebar, so nothing on disk moves. The + menu opens a folder from disk or from WSL. Right-click a workspace to open it in Explorer or copy its path.
+
+If you also use the viewer, the tabs of its files sit in the window's top row, level with the terminal tabs. Without this pack they are inside the viewer's pane.
 
 ## [latest-button](latest-button/): back to the end
 
@@ -67,9 +69,9 @@ Unsaved text and your folders are kept in Herdr's own `shared.json`. They stay t
 - Tried on Windows 11 with Herdr 0.1.21. The viewer does nothing on macOS and Linux and leaves your clicks to Herdr.
 - Herdr only makes paths with forward slashes clickable: `D:/work/notes.md` works, `D:\work\notes.md` doesn't. If your agent prints backslashes, tell it to write `/`.
 - Text files over 1 MiB don't open in the viewer. Markdown over 300,000 characters opens as plain text. Web pictures inside tables show as links.
-- The workspaces pack contains changed copies of Herdr's layout and sidebar, and the Latest button a changed copy of its pane header, all from 0.1.21. Herdr's later changes to those parts don't reach the copies by themselves. The same goes for a layout your agent copies for you.
+- The workspaces pack contains changed copies of Herdr's layout, sidebar and tab row, and the Latest button a changed copy of its pane header, all from 0.1.21. Herdr's later changes to those parts don't reach the copies by themselves. The same goes for a layout your agent copies for you.
 - This is a spare-time project. Bug reports are welcome, but an answer can take a while.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The workspaces pack is built on Herdr's own sidebar and layout (Apache 2.0, see [workspaces/NOTICE.md](workspaces/NOTICE.md)), and the Latest button on its pane header ([latest-button/NOTICE.md](latest-button/NOTICE.md)). The viewer contains marked, highlight.js and gemoji, whose licences are in `viewer/mods/viewer/vendor/LICENSES.txt`.
+MIT, see [LICENSE](LICENSE). The workspaces pack is built on Herdr's own sidebar, tab row and layout (Apache 2.0, see [workspaces/NOTICE.md](workspaces/NOTICE.md)), and the Latest button on its pane header ([latest-button/NOTICE.md](latest-button/NOTICE.md)). The viewer contains marked, highlight.js and gemoji, whose licences are in `viewer/mods/viewer/vendor/LICENSES.txt`.

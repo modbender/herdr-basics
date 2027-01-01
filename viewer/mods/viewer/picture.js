@@ -19,7 +19,7 @@ export async function fetchPicture(url, tab) {
   const r = await exec("curl.exe", ["-q", "-g", "-sSfL", "--proto", "=http,https", "--proto-redir", "=http,https", "--max-time", "20", "--max-filesize", "20971520", "-w", "%{content_type}", "-o", file.replace(/\//g, "\\"),
     url.replace(/"/g, "%22").replace(/^(https:\/\/github\.com\/[^/]+\/[^/]+)\/blob\//i, "$1/raw/")], { timeout: 25000 });
   const kind = KINDS[r.stdout.split(";")[0].trim().toLowerCase()];
-  if (r.code !== 0 || !kind) throw new Error("not a picture");
+  if (r.code !== 0 || !kind) { await drop(`${appHome()}/${at}`); throw new Error("not a picture"); }
   const bytes = await readFile(file);
   if (!harmless(bytes)) { await drop(`${appHome()}/${at}`); throw new Error("not a picture that can be shown"); }
   await writeFile(`${file}.${kind}`, bytes);
@@ -38,9 +38,16 @@ export async function copyPicture(path, tab) {
   return `${at}/${name}`;
 }
 
+// Has the file changed since `asset` was copied from it? robocopy only looks (/L), and answers 0 for the same size and time.
+export async function isNewer(path, asset) {
+  const folder = folderOf(path).replace(/\//g, "\\");
+  const r = await exec("robocopy", [folder.endsWith("\\") ? folder + "." : folder, `${appHome()}/${folderOf(asset)}`.replace(/\//g, "\\"), fileName(path), "/L", "/R:0", "/NP", "/NJH", "/NJS"], { timeout: 20000 });
+  return r.code === 1; // 2: the file is gone
+}
+
 const drop = dir => readdir(dir).then(async files => { for (const file of files) await unlink(`${dir}/${file}`); await rmdir(dir); }).catch(() => {});
 
-// One copy, made for a page that was closed meanwhile.
+// One copy that nothing shows any more.
 export const dropCopy = asset => drop(`${appHome()}/${folderOf(asset)}`);
 
 // The file a link in `from` names; "/x" is meant from the top of its git repository, as on GitHub.
@@ -53,14 +60,13 @@ export async function findFile(url, from) {
   return linkedFile(url, from, root);
 }
 
-// This tab's older copies but those in `keep`, and those of tabs that are gone.
-export async function dropCopies(tab, keep = []) {
+// This tab's copies, and those of tabs that are gone.
+export async function dropCopies(tab) {
   const live = new Set(spaces().flatMap(s => s.tabs.map(t => key(t.id)))), own = key(tab);
   // Right after a start the tabs may not be listed yet: then only its own go.
   const ours = name => name === own || (live.has(own) && !live.has(name));
   const root = `${appHome()}/${ROOT}`;
   for (const dir of await readdir(root).catch(() => [])) {
-    if (keep.some(asset => asset.startsWith(`${ROOT}/${dir}/`)) || !ours(dir.replace(/-\d+$/, ""))) continue;
-    await drop(`${root}/${dir}`);
+    if (ours(dir.replace(/-\d+$/, ""))) await drop(`${root}/${dir}`);
   }
 }

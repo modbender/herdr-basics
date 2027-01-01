@@ -1,22 +1,30 @@
-// A tab's viewer pane: a picture, or a text file to edit; Markdown is shown formatted first. link.js says which file, in
-// shared "viewer.open" by tab. A pane reopened after a restart finds its file there again.
+// A tab's viewer pane: pictures, and text files to edit; Markdown is shown formatted first. Which files, and which of them is
+// shown, stands in shared "viewer.open" by tab (file-tabs.js). A pane reopened after a restart finds its files there again.
 import { View, div, image } from "gpui-kit";
-import { h_flex, v_flex, Editor, EditorState } from "gpui-base";
-import { checking, exec, focused, nextCommand, panes, props, readTextFile, setShared, settings, shared, theme, window, writeTextFile } from "herdr";
+import { h_flex, v_flex, Editor, EditorState, ScrollHandle } from "gpui-base";
+import { checking, exec, focused, layout, nextCommand, panes, props, readTextFile, run, setShared, settings, shared, theme, window, writeTextFile } from "herdr";
+import { ask, fileTabs, opened, TAB_HEIGHT } from "./file-tabs.js";
 import { handleLink } from "./link.js";
 import { Page } from "./page.js";
-import { copyPicture, dropCopies, findFile } from "./picture.js";
+import { copyPicture, dropCopies, dropCopy, findFile, isNewer } from "./picture.js";
 import { explorerSplits, extension, fileName, folderOf, isMarkdown, isPicture, nestsDeep, offsetOf, same, tooBig, unpack } from "./text.js";
 
 const LANG = { js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript", ts: "typescript", tsx: "tsx", py: "python", rs: "rust",
   sh: "bash", ps1: "powershell", md: "markdown", yml: "yaml", h: "cpp", hpp: "cpp", cc: "cpp", cs: "csharp", rb: "ruby", uproject: "json", uplugin: "json" };
 // { path: { tab: { disk, text } } }: edits not saved yet. Shared, because localStorage belongs to one tab.
 const DRAFTS = "viewer.drafts";
+// What belongs to one file, and is put by while another is shown.
+const OWN = ["path", "code", "page", "asset", "reading", "locked", "disk", "text", "now", "back", "problem", "conflict", "unformatted"];
+// Does the window's top row show the files' tabs?
+const inTopRow = node => !node?.hidden && (node?.content?.mod === "top-tabs" || Boolean(node?.children?.some(inTopRow)));
 
 export default class Viewer extends View {
   init(_props, cx) {
     this.handle = cx.focus_handle();
+    this.views = []; // the files not shown now
+    this.strip = { scroll: ScrollHandle.new() };
     if (checking()) return;
+    this.ready = dropCopies(props()?.tab); // left over by a crash
     cx.timer.every(2000, cx => { if (window()?.visible && focused()?.tab === props()?.tab) this.follow(cx); });
     cx.spawn(async cx => {
       for (;;) {
@@ -29,7 +37,8 @@ export default class Viewer extends View {
 
   async close() {
     this.keepDraft();
-    this.page?.close();
+    for (const view of [this, ...this.views]) { view.page?.close(); view.code?.release(); }
+    this.strip.scroll.release();
     await dropCopies(props()?.tab);
   }
 
@@ -60,11 +69,58 @@ export default class Viewer extends View {
   // Formatted text takes no typing: the hidden editor must not get the keys.
   takeKeys() { (this.reading ? this.handle : this.code ?? this.handle).focus(); }
 
-  // The file last asked for. Unsaved edits to another one are settled first.
+  // Shows a file as it was left, or reads it. Not during a save, which needs its file to stay: render asks again.
   open(target, cx) {
-    if (same(target.path, this.path) && this.code) this.goTo(target);
-    else if (this.dirty) this.waiting = target;
-    else this.load(target, cx);
+    if (this.busy) { this.seen = null; return; }
+    if (!same(target.path, this.closing)) this.closing = null;
+    if (same(target.path, this.path) && this.code) return this.goTo(target);
+    if (same(target.path, this.path) && this.asset) return this.renew(target, cx);
+    if (!same(target.path, this.path)) this.putBy();
+    const i = this.views.findIndex(v => same(v.path, target.path));
+    if (i < 0) return this.load(target, cx);
+    this.job = {};
+    Object.assign(this, this.views.splice(i, 1)[0]);
+    this.goTo(target);
+    if (this.asset) this.renew(target, cx); else this.follow(cx);
+  }
+
+  putBy() {
+    this.keepDraft();
+    if (this.code || this.asset) this.views.push(Object.fromEntries(OWN.map(k => [k, this[k]])));
+    else this.page?.close();
+    for (const k of OWN) this[k] = null;
+    this.job = null;
+  }
+
+  // The picture again, if it was made anew meanwhile.
+  renew(target, cx) {
+    const { asset, path } = this;
+    cx.spawn(async cx => { if (await isNewer(path, asset).catch(() => false) && this.asset === asset) this.load(target, cx); });
+  }
+
+  // Closes a file; one with unsaved text is shown first, and asks.
+  shut(path, cx) {
+    if (this.busy) { this.seen = null; return; }
+    if (same(path, this.path) && this.code ? this.dirty : Object.entries(shared(DRAFTS) ?? {}).some(([p, by]) => same(p, path) && by[props()?.tab])) {
+      this.closing = path;
+      ask(props()?.tab, { path });
+    } else this.drop(path);
+  }
+
+  drop(path) {
+    const tab = props()?.tab, { files = [], path: shown } = opened(tab) ?? {}, left = files.filter(f => !same(f, path));
+    if (same(path, this.path)) this.putBy();
+    for (const view of this.views.filter(v => same(v.path, path))) {
+      view.code?.release();
+      view.page?.close();
+      if (view.asset) dropCopy(view.asset);
+    }
+    this.views = this.views.filter(v => !same(v.path, path));
+    this.closing = null;
+    ask(tab, { files: left, path: same(shown, path) ? left[Math.min(files.findIndex(f => same(f, path)), left.length - 1)] ?? null : shown });
+    const pane = panes().find(p => p.mod === "viewer" && p.tab === tab)?.pane;
+    // Alone in its tab it stays, empty: closing it would close the tab too.
+    if (!left.length && pane && panes().some(p => p.tab === tab && p.pane !== pane)) run("pane.close", { pane });
   }
 
   load(target, cx) {
@@ -72,20 +128,22 @@ export default class Viewer extends View {
     // As a draft of it spells the path, or the draft would not be found.
     const own = props()?.tab, spelled = Object.keys(shared(DRAFTS) ?? {}).filter(p => same(p, target.path));
     const path = spelled.find(p => shared(DRAFTS)[p][own]) ?? spelled.find(p => this.draftTab(p)) ?? target.path;
+    const old = this.asset;
     this.code?.release();
-    this.code = this.waiting = this.problem = this.conflict = this.asset = this.unformatted = null;
+    this.code = this.problem = this.conflict = this.unformatted = null;
     if (path !== this.path) this.reading = isMarkdown(path);
     this.path = path;
     this.page?.close();
-    this.page = isMarkdown(path) ? new Page(path, { button: this.button, follows: (url, cx) => this.follows(url, cx), fails: (why, cx) => this.unformat(why, cx) }) : null;
+    const page = this.page = isMarkdown(path) ? new Page(path, { button: this.button, follows: (url, cx) => this.follows(url, cx), fails: (why, cx) => this.unformat(why, cx, page) }) : null;
     cx.spawn(async cx => {
       try {
+        await this.ready;
         if (isPicture(path)) {
           const asset = await copyPicture(path, props()?.tab);
-          if (this.job !== job) return;
+          if (this.job !== job) { await dropCopy(asset); return; }
           this.asset = asset;
           cx.notify();
-          await dropCopies(props()?.tab, [asset]);
+          if (old) await dropCopy(old);
           return;
         }
         let raw = null, gone = "This file is no longer there.";
@@ -102,7 +160,7 @@ export default class Viewer extends View {
         } else if (raw !== null) this.show(raw);
         this.goTo(target);
       } catch (e) {
-        if (this.job === job) this.problem = `Can't open this file: ${e?.message ?? e}`;
+        if (this.job === job) Object.assign(this, { asset: null, problem: `Can't open this file: ${e?.message ?? e}` });
       } finally { cx.notify(); }
     });
   }
@@ -120,8 +178,10 @@ export default class Viewer extends View {
   }
 
   // The page can't be shown formatted: in the editor, then.
-  unformat(why, cx) {
-    if (!this.reading) return;
+  unformat(why, cx, page = this.page) {
+    const away = this.views.find(v => v.page === page);
+    if (away) Object.assign(away, { reading: false, unformatted: why });
+    if (away || page !== this.page || !this.reading) return;
     const typing = this.handle.is_focused();
     Object.assign(this, { reading: false, unformatted: why });
     if (typing) this.takeKeys();
@@ -143,7 +203,7 @@ export default class Viewer extends View {
         // Rarer for a long text: every draft is written out whole.
         cx.timer.after(Math.min(3000, Math.max(1000, this.now.length / 50)), () => { this.drafting = false; this.keepDraft(); });
       }
-      if (!this.dirty) this.conflict = null;
+      if (!this.dirty) this.conflict = this.closing = null;
       if (was !== this.dirty) cx.notify();
     });
   }
@@ -178,13 +238,8 @@ export default class Viewer extends View {
     });
   }
 
-  save(cx, { over = false, then = this.waiting } = {}) {
-    if (this.busy) return;
-    if (!this.dirty) {
-      if (then) this.load(then, cx);
-      cx.notify();
-      return;
-    }
+  save(cx, { over = false } = {}) {
+    if (this.busy || !this.dirty) return;
     const { path, code, disk, back } = this, text = code.value();
     if (tooBig(back(text))) {
       this.problem = `${fileName(path)} was not saved: it is over 1 MiB, more than Herdr can read again. Your text is still here.`;
@@ -202,19 +257,20 @@ export default class Viewer extends View {
         if (this.code !== code) return;
         Object.assign(this, { disk: raw, text, now: code.value(), conflict: null, problem: null });
         this.keepDraft();
-        const next = this.waiting ?? then; // another file may have been clicked meanwhile
-        if (next && !this.dirty) this.load(next, cx);
       } catch (e) { this.problem = `${fileName(path)} was not saved: ${e?.message ?? e}`; }
-      finally { this.busy = false; cx.notify(); }
+      finally {
+        this.busy = false;
+        if (same(this.closing, path) && !this.dirty) this.drop(path);
+        cx.notify();
+      }
     });
   }
 
-  // Drops the edits to open `target`.
-  discard(target, cx) {
+  // Closes the file without its edits.
+  discard() {
     this.now = this.text;
     this.keepDraft();
-    this.load(target, cx);
-    cx.notify();
+    this.drop(this.path);
   }
 
   // Drops the edits for what is on disk now, but only once that was read.
@@ -226,7 +282,7 @@ export default class Viewer extends View {
         if (this.code !== code || this.busy || code.value() !== was) return; // typed on meanwhile: ask again
         if (raw === null) { this.conflict = "gone"; return; }
         this.show(raw);
-        this.conflict = this.problem = this.waiting = null;
+        this.conflict = this.problem = this.closing = null;
         this.putDraft(path, props()?.tab, null);
         this.takeKeys();
       } catch (e) { if (this.code === code) this.problem = `Can't read the new one: ${e?.message ?? e}. Your text is still here.`; }
@@ -244,6 +300,15 @@ export default class Viewer extends View {
     });
   }
 
+  // Where the pane is, for the top row: the mouse's moves tell it exactly, a change of size only how wide it is.
+  place(width, x) {
+    const tab = props()?.tab, zoom = settings().zoom ?? 1, all = shared("viewer.box") ?? {}, was = all[tab];
+    const box = { width: Math.round(width / zoom) };
+    box.x = x !== undefined ? Math.round(x / zoom) : was?.x != null ? was.x + was.width - box.width : null;
+    if (was?.x === box.x && was?.width === box.width) return;
+    setShared("viewer.box", Object.fromEntries([...Object.entries(all).filter(([id]) => shared("viewer.open")?.[id]), [tab, box]]));
+  }
+
   button(t, id, label, action, primary = false) {
     return h_flex().id(id).h(24).px(9).flex_none().items_center().rounded(6).text_size(12).cursor_pointer()
       .bg(primary ? t.solid : t.hover).text_color(primary ? t.solid_foreground : t.foreground)
@@ -257,20 +322,23 @@ export default class Viewer extends View {
 
   render(cx) {
     const t = theme();
-    const target = shared("viewer.open")?.[props()?.tab];
-    if (target && target.at !== this.seen) {
+    const own = props()?.tab, target = opened(own), files = target?.files ?? [], top = inTopRow(layout()) && shared("viewer.top") !== false; // false: the row is too narrow
+    if (target && target.at !== this.seen && !this.busy) {
       this.seen = target.at;
       // Not from within a render: the editor can't move its cursor there.
-      cx.spawn(async cx => { await cx.sleep(0); this.open(target, cx); cx.notify(); });
+      cx.spawn(async cx => { await cx.sleep(0); if (target.close) this.shut(target.close, cx); else this.open(target, cx); cx.notify(); });
     }
     const kept = Object.keys(shared(DRAFTS) ?? {}).find(path => {
-      const from = !same(path, this.waiting?.path) && this.draftTab(path);
-      return from && (!same(path, this.path) || (this.code && !this.dirty && from !== props()?.tab));
+      const from = this.draftTab(path);
+      return from && (same(path, this.path) ? this.code && !this.dirty && from !== own : !files.some(f => same(f, path)));
     });
     return v_flex().id("viewer").size_full().min_h(0).overflow_hidden().bg(t.background).text_color(t.foreground).text_size(13)
       .track_focus(this.handle)
+      .on_size_change((size, cx) => { if (top) this.place(size.width); })
+      .on_window_mouse_move(e => { if (top && e.bounds) this.place(e.bounds.width, e.bounds.x); })
+      .when(!top && files.length > 1, el => el.child(div().h(TAB_HEIGHT + 5).flex_none().bg(t.chrome).child(fileTabs(t, own, this.strip, cx))))
       .when(Boolean(this.path), el => el.child(h_flex().h(34).px(14).gap(8).flex_none().items_center().border_b(1).border_color(t.border)
-        .child(div().flex_none().max_w(260).truncate().font_medium().child(fileName(this.path)))
+        .when(!top && files.length < 2, h => h.child(div().flex_none().max_w(260).truncate().font_medium().child(fileName(this.path))))
         .when(this.dirty, h => h.child(div().flex_none().text_size(12).text_color(t.muted).child("Unsaved")))
         .when(Boolean(this.code) && this.locked, h => h.child(div().flex_none().text_size(12).text_color(t.muted)
           .tooltip("Its line endings or characters can't be kept exactly").child("Read-only")))
@@ -294,12 +362,14 @@ export default class Viewer extends View {
         this.button(t, "viewer-over", "Save mine over it", cx => this.save(cx, { over: true })))))
       .when(this.conflict === "gone", el => el.child(this.notice(t, "This file was deleted. Your text is only here.",
         this.button(t, "viewer-again", "Save it again", cx => this.save(cx, { over: true }), true))))
-      .when(Boolean(this.waiting), el => el.child(this.notice(t, `Unsaved changes. Open ${fileName(this.waiting?.path ?? "")}?`,
-        this.button(t, "viewer-save-open", "Save and open", cx => this.save(cx, { then: this.waiting }), true),
-        this.button(t, "viewer-drop-open", "Discard and open", cx => this.discard(this.waiting, cx)),
-        this.button(t, "viewer-stay", "Stay", cx => { this.waiting = null; cx.notify(); }))))
+      .when(Boolean(this.closing) && this.dirty, el => el.child(this.notice(t, `${fileName(this.path)} has unsaved changes.`,
+        this.button(t, "viewer-save-close", "Save and close", cx => this.save(cx), true),
+        this.button(t, "viewer-drop-close", "Close without saving", () => this.discard()),
+        this.button(t, "viewer-stay", "Keep open", cx => { this.closing = null; cx.notify(); }))))
       .when(Boolean(kept), el => el.child(this.notice(t, `${fileName(kept ?? "")} has unsaved text.`,
-        this.button(t, "viewer-kept", "Open", cx => { this[same(kept, this.path) ? "load" : "open"]({ path: kept, at: Date.now() }, cx); cx.notify(); }))))
+        this.button(t, "viewer-kept", "Open", cx => {
+          if (same(kept, this.path)) { this.load({ path: kept, at: Date.now() }, cx); cx.notify(); } else ask(own, { files: [...files, kept], path: kept });
+        }))))
       .when(Boolean(this.asset), el => el.child(h_flex().flex_1().min_h(0).p(12).items_center().justify_center().child(image(this.asset).size_full())))
       .when(Boolean(this.code) && this.reading, el => {
         this.page.show(this.now, cx);

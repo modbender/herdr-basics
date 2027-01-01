@@ -5,24 +5,24 @@ class EditorState {
   value() { return this.text; } set_value(v) { this.text = v; } on(_n, f) { this.change = f; } selected_range() { return { start: 0, end: 0 }; }
   set_selected_range(r) { this.range = r; } focus() {} release() {}
 }
-let screen = "see D:/a b/v.mp4 and D:/p/y.js:7", panes = null, at = "t1", live = ["t1", "t2"], hold = null, copies = [], copyGate = null, dropped = 0, made = [], bytes = new TextEncoder().encode("GIF89a"), platform = "windows";
+let screen = "see D:/a b/v.mp4 and D:/p/y.js:7", panes = null, at = "t1", live = ["t1", "t2"], hold = null, copies = [], copyGate = null, dropped = 0, top = null, same0 = false, made = [], bytes = new TextEncoder().encode("GIF89a"), platform = "windows";
 // An element that notes what is drawn in it.
 const drawn = (kind, text) => { const n = { kind, text, set: {}, kids: [] }, el = new Proxy(n, { get: (_, k) => k === "node" ? n : typeof k !== "string" ? undefined : (...a) => {
   if (k === "child") n.kids.push(a[0]); else if (k === "children") n.kids.push(...a[0]); else if (k === "when") { if (a[0]) a[1](el); } else n.set[k] = a; return el; } }); return el; };
 const texts = el => { const n = el?.node; return n ? [...(n.kind === "div" ? [] : [n]), ...n.kids.flatMap(texts)] : []; };
-mock.module("gpui-kit", () => ({ View: class {}, div: () => drawn("div"), image: () => drawn("image") }));
-mock.module("gpui-base", () => ({ h_flex: () => drawn("div"), v_flex: () => drawn("div"), Editor: {}, EditorState, TextView: { html: (_k, text) => drawn("html", text), markdown: (_k, text) => drawn("markdown", text) }, ScrollHandle: { new: () => ({ release() {}, scroll_to_item() {} }) } }));
+mock.module("gpui-kit", () => ({ View: class {}, div: () => drawn("div"), svg: () => drawn("div"), image: () => drawn("image") }));
+mock.module("gpui-base", () => ({ h_flex: () => drawn("div"), v_flex: () => drawn("div"), Editor: { new: () => drawn("editor") }, EditorState, TextView: { html: (_k, text) => drawn("html", text), markdown: (_k, text) => drawn("markdown", text) }, ScrollHandle: { new: () => ({ release() {}, scroll_to_item() {}, offset: () => ({ x: 0 }), viewport_size: () => ({ width: 0 }) }) } }));
 mock.module("fs/promises", () => ({ mkdir: async () => {}, readFile: async () => bytes, writeFile: async () => {}, unlink: async () => {}, rmdir: async () => {}, readdir: async p => { if (/data\/viewer$/.test(p)) dropped++; return []; } }));
-mock.module("herdr", () => ({ checking: () => true, exec: async (...a) => { copies.push(a); await copyGate?.(); return { code: 1, stdout: "" }; }, nextCommand() {}, props: () => ({ tab: at }), settings: () => ({}), theme: () => ({}),
-  window: () => ({ platform }), appHome: () => "C:/none", shared: k => bag[k], setShared: (k, v) => { bag[k] = v; }, focused: () => null, panes: () => panes ?? live.map(tab => ({ mod: "viewer", tab, pane: "p-" + tab })),
+mock.module("herdr", () => ({ checking: () => true, exec: async (...a) => { copies.push(a); await copyGate?.(); return { code: same0 && a[1].includes("/L") ? 0 : 1, stdout: "" }; }, nextCommand() {}, props: () => ({ tab: at }), settings: () => ({}), theme: () => ({}),
+  window: () => ({ platform }), appHome: () => "C:/none", shared: k => bag[k], setShared: (k, v) => { bag[k] = v; }, focused: () => null, layout: () => top, panes: () => panes ?? live.map(tab => ({ mod: "viewer", tab, pane: "p-" + tab })),
   terminalRows: () => ({ rows: [{ cells: [...screen].map(text => ({ text })), wrapped: false }] }),
   spaces: () => [{ tabs: live.map(id => ({ id })) }], run: (...a) => calls.push(a), notify: n => notes.push(n.title),
   readTextFile: async p => { if (hold?.path === p) await hold.wait; const v = disk.get(p); if (v instanceof Error) throw v; return v ?? null; },
   writeTextFile: async (p, text, was) => { if ((disk.get(p) ?? null) !== was) throw new Error("stale"); disk.set(p, text); } }));
-const { default: Viewer } = await import("./main.js");
+const { default: Viewer } = await import("./main.js"); const { ask, hidden, labels, opened } = await import("./file-tabs.js");
 const { handleLink } = await import("./link.js"); const { Page } = await import("./page.js"); const { blocks } = await import("./blocks.js");
-const jobs = [], opened = [], notes = [];
-const cx = { open_url: u => opened.push(u), spawn: f => { jobs.push(f(cx)); }, notify() {}, focus_handle: () => ({ focus() {} }), sleep: async () => {}, timer: { after() {}, every() {} } };
+const jobs = [], web = [], notes = [];
+const cx = { open_url: u => web.push(u), spawn: f => { jobs.push(f(cx)); }, notify() {}, focus_handle: () => ({ focus() {} }), sleep: async () => {}, timer: { after() {}, every() {} } };
 const settle = async () => { while (jobs.length) await jobs.pop(); };
 const make = async path => { const v = new Viewer(); v.init({}, cx); v.open({ path, at: 1 }, cx); await settle(); return v; };
 const type = (v, text) => { v.code.text = text; v.code.change({}, cx); };
@@ -42,18 +42,81 @@ test("never saves over a change made elsewhere unless told to", async () => {
   v.save(cx, { over: true }); await settle();
   expect(disk.get("b")).toBe("mine"); expect(v.conflict).toBe(null);
 });
-test("unsaved text survives closing, and asks before another file opens", async () => {
-  disk.set("c", "old"); disk.set("d", "other");
-  let v = await make("c");
-  type(v, "draft"); v.open({ path: "d", at: 2 }, cx); await settle();
-  expect(v.path).toBe("c"); expect(v.waiting.path).toBe("d");
-  v.keepDraft();
+test("unsaved text survives closing", async () => {
+  disk.set("c", "old"); let v = await make("c"); type(v, "draft"); v.keepDraft();
   v = await make("c");
   expect(v.code.value()).toBe("draft"); expect(v.dirty).toBe(true);
   disk.set("c", "agent"); v.save(cx); await settle();
   expect(disk.get("c")).toBe("agent"); expect(v.conflict).toBe("changed");
   v.reload(cx); await settle();
   expect(v.code.value()).toBe("agent"); expect(drafts()).toEqual([]);
+});
+// What a click in the tabs does: the pane draws itself, sees the request and follows it.
+const ui = async (v, more) => { if (more) ask(at, more); v.render(cx); await settle(); v.render(cx); await settle(); };
+const tabs = async (...files) => { bag["viewer.open"] = {}; bag["viewer.drafts"] = {}; for (const f of files) if (!disk.has(f)) disk.set(f, "text of " + f); ask(at, { files, path: files[0] }); const v = new Viewer(); v.init({}, cx); await ui(v); return v; };
+const state = v => [v.path, v.code?.value(), v.dirty, opened(at)?.files ?? []];
+test("each file's tab keeps its editor, its text and its mode", async () => {
+  const v = await tabs("T/a", "T/b.md"), { code } = v; type(v, "mine");
+  await ui(v, { path: "T/b.md" }); expect(state(v)).toEqual(["T/b.md", "text of T/b.md", false, ["T/a", "T/b.md"]]); v.reading = false; const page = v.page;
+  await ui(v, { path: "T/a" }); expect(state(v).slice(0, 3)).toEqual(["T/a", "mine", true]); expect([v.code === code, v.page]).toEqual([true, null]); expect(disk.get("T/a")).toBe("text of T/a");
+  await ui(v, { path: "T/b.md" }); expect([v.reading, v.page === page]).toEqual([false, true]);
+  disk.set("T/a", "agent"); await ui(v, { path: "T/a" }); v.save(cx); await settle(); expect([v.conflict, disk.get("T/a")]).toEqual(["changed", "agent"]);
+  await ui(v, { path: "T/b.md" }); expect(v.conflict).toBe(null); disk.set("T/b.md", "new"); await ui(v, { path: "T/a" }); await ui(v, { path: "T/b.md" }); expect(v.code.value()).toBe("new");
+});
+test("closing a tab: unsaved text asks first, its neighbour comes up, the last one closes the pane", async () => {
+  const v = await tabs("U/a", "U/b", "U/c"); type(v, "mine"); await ui(v, { path: "U/c" });
+  await ui(v, { close: "U/b" }); expect(state(v)).toEqual(["U/c", "text of U/c", false, ["U/a", "U/c"]]);
+  await ui(v, { close: "U/a" }); expect(state(v)).toEqual(["U/a", "mine", true, ["U/a", "U/c"]]); expect(v.closing).toBe("U/a");
+  await ui(v, { path: "U/c" }); expect(v.closing).toBe(null); await ui(v, { close: "U/a" });
+  v.save(cx); await settle(); await ui(v); expect(disk.get("U/a")).toBe("mine"); expect(state(v)).toEqual(["U/c", "text of U/c", false, ["U/c"]]);
+  calls.length = 0; panes = [{ mod: "viewer", tab: "t1", pane: "p-t1" }, { terminal: "t", tab: "t1", pane: "p0" }]; type(v, "gone"); await ui(v, { close: "U/c" }); expect(calls).toEqual([]); v.discard(); await settle();
+  expect(calls).toEqual([["pane.close", { pane: "p-t1" }]]); expect([disk.get("U/c"), drafts(), opened(at)]).toEqual(["text of U/c", [], null]);
+  panes = null; calls.length = 0; const w = await tabs("U/b"); await ui(w, { close: "U/b" }); expect(calls).toEqual([]); // alone in its tab
+});
+test("a save that fails or meets a change keeps the tab open", async () => {
+  disk.set("V/a", "1"); const v = await tabs("V/a", "V/b"); type(v, "mine"); disk.set("V/a", "agent"); await ui(v, { close: "V/a" }); v.save(cx); await settle(); await ui(v);
+  expect(state(v)).toEqual(["V/a", "mine", true, ["V/a", "V/b"]]); v.save(cx, { over: true }); await settle(); await ui(v); expect(disk.get("V/a")).toBe("mine"); expect(state(v)[0]).toBe("V/b");
+});
+test("a click or a close during a save waits for it", async () => {
+  for (const more of [{ path: "W/b" }, { close: "W/a" }]) {
+    disk.set("W/a", "1"); const v = await tabs("W/a", "W/b"); type(v, "x"); const go = slow("W/a"); v.save(cx); ask(at, more); v.render(cx); expect(v.path).toBe("W/a");
+    v.open({ path: "W/b", at: 9 }, cx); expect(v.path).toBe("W/a"); go(); await settle(); await ui(v); expect([disk.get("W/a"), v.path, drafts()]).toEqual(["x", "W/b", []]);
+  }
+});
+test("a file closed while it loads doesn't come back", async () => {
+  const v = await tabs("X/a", "X/b"); disk.set("X/c", "late"); const go = slow("X/c"); ask(at, { files: ["X/a", "X/b", "X/c"], path: "X/c" }); v.render(cx); await new Promise(r => setTimeout(r));
+  v.shut("X/c", cx); go(); await settle(); await ui(v); expect(state(v)).toEqual(["X/b", "text of X/b", false, ["X/a", "X/b"]]);
+});
+test("clicked files become tabs, once each; a viewer that was closed starts anew", async () => {
+  live = ["t8"]; bag["viewer.open"] = {}; for (const f of ["C:/y/a.js", "C:/y/b.js", "C:/z/a.js", "c:/Y/A.js"]) disk.set(f, "x"); const click = path => handleLink({ link: { kind: "file", path }, source: { tab: "t8" } });
+  for (const f of ["C:/y/a.js", "C:/y/b.js", "C:/z/a.js", "c:/Y/A.js"]) await click(f);
+  expect(opened("t8")).toMatchObject({ files: ["C:/y/a.js", "C:/y/b.js", "C:/z/a.js"], path: "C:/y/a.js" }); expect(labels(opened("t8").files).map(l => l.folder)).toEqual(["y", "", "z"]);
+  panes = []; await new Promise(r => setTimeout(r)); await click("C:/y/b.js"); expect(opened("t8").files).toEqual(["C:/y/b.js"]); panes = null;
+  bag["viewer.open"] = { t8: { path: "old", at: 1 } }; expect(opened("t8").files).toEqual(["old"]);
+  live = ["t1", "t2"];
+});
+test("pictures come back at once, and are copied again only if they changed", async () => {
+  const pic = path => { disk.set(path, new Error("not UTF-8")); return path; }, v = await tabs(pic("D:/P/a.png"), pic("D:/P/b.png")), { asset } = v; expect(asset).toBeTruthy(); await ui(v, { path: "D:/P/b.png" }); expect(v.asset).not.toBe(asset);
+  copies = []; await ui(v, { path: "D:/P/a.png" }); expect(copies[0][1]).toContain("/L"); expect(v.asset).not.toBe(asset); // the mock says: changed
+  same0 = true; const kept = v.asset; await ui(v, { path: "D:/P/b.png" }); await ui(v, { path: "D:/P/a.png" }); expect(v.asset).toBe(kept); same0 = false;
+});
+test("a page that fails while another file is shown changes only itself", async () => {
+  const v = await tabs("Y/a.md", "Y/b.md"), page = v.page; await ui(v, { path: "Y/b.md" }); v.unformat("slow", cx, page); expect([v.reading, v.unformatted]).toEqual([true, null]);
+  await ui(v, { path: "Y/a.md" }); expect([v.reading, v.unformatted]).toEqual([false, "slow"]);
+});
+test("tabs out of sight are counted on their side", () => {
+  const w = [100, 100, 100, 100]; expect(hidden(w, 0, 400)).toEqual({ left: [], right: [] }); expect(hidden(w, 0, 250)).toEqual({ left: [], right: [2, 3] });
+  expect(hidden(w, 150, 250)).toEqual({ left: [1, 0], right: [] }); expect(hidden(w, 0, 0)).toEqual({ left: [], right: [] }); expect(hidden(w, 0, 360, 400)).toEqual({ left: [], right: [] });
+});
+test("closing while a draft still loads asks too, and saving closes only the file it was asked for", async () => {
+  const v = await tabs("Q/a", "Q/b"); type(v, "mine"); v.keepDraft(); await ui(v, { path: "Q/b" }); v.views = []; type(v, "b2"); const go = slow("Q/a"); ask(at, { path: "Q/a" }); v.render(cx); await new Promise(r => setTimeout(r));
+  v.shut("Q/a", cx); go(); await settle(); await ui(v); expect(state(v)).toEqual(["Q/a", "mine", true, ["Q/a", "Q/b"]]); expect(v.closing).toBe("Q/a");
+  v.closing = "Q/b"; v.save(cx); await settle(); expect(opened(at).files).toEqual(["Q/a", "Q/b"]);
+});
+test("the tabs are drawn once: in the top row if the layout has one", async () => {
+  const v = await tabs("Z/a", "Z/b"), count = () => { const ids = el => { const n = el?.node; return n ? [...(n.set.id ?? []), ...n.kids.flatMap(ids)] : []; }; return ids(v.render(cx)).filter(id => /^file-tab-/.test(id)).length; };
+  expect(count()).toBe(2); top = { children: [{ content: { mod: "top-tabs" } }] }; expect(count()).toBe(0);
+  v.place(500); expect(bag["viewer.box"].t1).toEqual({ width: 500, x: null }); v.place(500, 900); v.place(400); expect(bag["viewer.box"].t1).toEqual({ width: 400, x: 1000 }); top = null;
 });
 test("a draft of one file outlives a visit to another", async () => {
   disk.set("c", "old"); disk.set("d", "other");
@@ -67,7 +130,7 @@ test("text it can't keep exactly is read-only", async () => {
   expect(disk.get("e")).toBe("a\uFFFDb");
 });
 test("links", async () => {
-  panes = [];
+  panes = []; calls.length = 0; bag["viewer.open"] = {};
   const click = (path, more = {}, raw = path) => handleLink({ link: { kind: "file", path, raw, line: 3 }, source: { tab: "t1", pane: "p1", machine: null, ...more } });
   disk.set("x.png", new Error("not UTF-8")); disk.set("C:/p/x.png", new Error("not UTF-8")); disk.set("C:/p/-LOG:v.png", ""); disk.set("bin", "a\0"); disk.set("big.mp4", new Error("over 1 MiB")); disk.set("ok.js", "x");
   for (const p of ["missing", "C:/gone.png", "C:/p/-LOG:v.png", "x.png", "bin", "gone.mp4", "big.mp4", "a.html", "a.pdf"]) expect(await click(p)).toBe("pass");
@@ -106,22 +169,11 @@ test("a draft of a deleted file is still there and can be saved", async () => {
   w.save(cx); await settle(); expect(w.conflict).toBe("gone");
   w.save(cx, { over: true }); await settle(); expect(disk.get("h")).toBe("draft"); expect(drafts()).toEqual([]);
 });
-test("a slow save doesn't touch the file opened meanwhile", async () => {
-  disk.set("i", "x\r\ny\r\n"); disk.set("j", "other");
-  const v = await make("i"); type(v, "x\nM\n"); v.open({ path: "j", at: 2 }, cx);
-  const go = slow("i"); v.save(cx, { over: true }); v.discard(v.waiting, cx); go(); await settle();
-  expect(disk.get("i")).toBe("x\r\ny\r\n"); expect([v.path, v.disk, v.dirty, v.conflict]).toEqual(["j", "other", false, null]);
-});
 test("only the last file asked for is shown", async () => {
   disk.set("k", "slow"); disk.set("l", "fast");
   const v = new Viewer(); v.init({}, cx); const go = slow("k");
   v.open({ path: "k", at: 1 }, cx); v.open({ path: "l", at: 2 }, cx); go(); await settle();
   expect([v.path, v.code.value()]).toEqual(["l", "fast"]);
-});
-test("saving with another file waiting opens it", async () => {
-  disk.set("m", "1"); disk.set("n", "2");
-  const v = await make("m"); type(v, "x"); v.open({ path: "n", at: 2 }, cx); v.save(cx); await settle(); await settle();
-  expect(disk.get("m")).toBe("x"); expect(v.path).toBe("n");
 });
 test("picture names never become robocopy options or patterns", async () => {
   const { copyPicture } = await import("./picture.js"); copies = [];
@@ -184,7 +236,7 @@ test("links in Markdown open files here, pages in the browser, programs never", 
   v.follows("../b.md#top", cx); await settle(); expect(bag["viewer.open"].t1.path).toBe("C:/b.md");
   for (const url of ["x.exe", "#top", "javascript:x", "mailto:a@b.c", "file://srv/x.exe"]) v.follows(url, cx);
   await settle(); expect(copies).toEqual([]); expect(bag["viewer.open"].t1.path).toBe("C:/b.md");
-  v.follows("https://a.b/c", cx); expect(opened).toEqual(["https://a.b/c"]);
+  v.follows("https://a.b/c", cx); expect(web).toEqual(["https://a.b/c"]);
 });
 test("a click that may mean two files, or that Herdr takes for another drive, opens neither", async () => {
   bag["viewer.open"] = {}; notes.length = copies.length = 0; panes = [{ pane: "p1", terminal: "t", tab: "t1", scroll: { offset: 0, len: 1 } }];
@@ -208,27 +260,22 @@ test("reloading keeps the edits when the new text can't be read, and the mode", 
   disk.set("u.md", "new"); v.reload(cx); await settle();
   expect([v.code.value(), v.dirty, v.reading, v.problem]).toEqual(["new", false, false, null]); expect(drafts()).not.toContain("u.md");
 });
-test("a file clicked during a save opens after it", async () => {
-  disk.set("v1", "1"); disk.set("v2", "2"); const v = await make("v1"); type(v, "x");
-  const go = slow("v1"); v.save(cx); v.open({ path: "v2", at: 2 }, cx); go(); await settle(); await settle();
-  expect(disk.get("v1")).toBe("x"); expect([v.path, v.waiting]).toEqual(["v2", null]);
-});
 test("text over 1 MiB is not saved, and lines in Markdown links count", async () => {
   disk.set("w", "1"); const v = await make("w"); type(v, "a".repeat(1048577)); v.save(cx); await settle();
   expect(disk.get("w")).toBe("1"); expect(v.problem).toContain("1 MiB"); expect(v.dirty).toBe(true); bag["viewer.drafts"] = {};
   disk.set("C:/d/a.md", "# A"); disk.set("C:/d/s.js", "x"); const m = await make("C:/d/a.md");
   for (const url of ["s.js#L12", "s.js:12"]) { bag["viewer.open"] = {}; m.follows(url, cx); await settle(); expect(bag["viewer.open"].t1).toMatchObject({ path: "C:/d/s.js", line: 12 }); }
 });
-test("reload: typing meanwhile is kept, a waiting file is let go, no draft stays behind", async () => {
+test("reload: typing meanwhile is kept, no draft stays behind", async () => {
   disk.set("aa", "old"); disk.set("bb", "b"); const v = await make("aa"); type(v, "mine"); v.keepDraft(); disk.set("aa", "a\uFFFDb");
   const go = slow("aa"); v.reload(cx); type(v, "mine+"); go(); await settle(); expect(v.code.value()).toBe("mine+");
-  v.open({ path: "bb", at: 2 }, cx); v.reload(cx); await settle();
-  expect([v.waiting, v.locked, v.code.value()]).toEqual([null, true, "a\uFFFDb"]); expect(drafts()).not.toContain("aa");
+  v.reload(cx); await settle();
+  expect([v.locked, v.code.value()]).toEqual([true, "a\uFFFDb"]); expect(drafts()).not.toContain("aa");
 });
 test("the newest click wins, and letter case makes no other file", async () => {
   for (const p of ["ca", "cb", "cc"]) disk.set(p, p);
-  const v = await make("ca"); type(v, "x"); v.open({ path: "CA", at: 2 }, cx); expect(v.waiting).toBe(null);
-  v.open({ path: "cb", at: 3 }, cx); const go = slow("ca"); v.save(cx); v.open({ path: "cc", at: 4 }, cx); go(); await settle(); await settle();
+  const v = await make("ca"); type(v, "x"); v.open({ path: "CA", at: 2 }, cx); expect([v.path, v.code.value()]).toEqual(["ca", "x"]);
+  v.open({ path: "cb", at: 3 }, cx); v.open({ path: "cc", at: 4 }, cx); await settle();
   expect(v.path).toBe("cc");
 });
 test("in a full-screen program the drive is read too", async () => {
@@ -250,8 +297,7 @@ test("pictures: none dropped while others load, none fetched for a closed page, 
   copyGate = () => new Promise(r => wait.push(r)); const flush = async () => { for (let i = 0; i < 40; i++) { const w = wait; wait = []; w.forEach(r => r()); await new Promise(r => setTimeout(r)); } };
   const page = new Page("D:/p/a.md", { button() {}, follows() {} });
   page.blocks = [{ type: "images", images: [..."abcdefgh"].map(n => ({ src: n + ".png" })).concat({ src: "http://h/[1-9].png" }) }]; page.fetch(cx); await new Promise(r => setTimeout(r));
-  expect(page.waiting).toBe(1); page.loadWeb(cx); expect(page.waiting).toBe(0); page.fetch(cx); await new Promise(r => setTimeout(r)); expect(dropped).toBe(0);
-  await flush(); expect(dropped).toBe(1); const curl = copies.find(c => c[0] === "curl.exe")[1]; expect(curl.slice(0, 2)).toEqual(["-q", "-g"]);
+  expect(page.waiting).toBe(1); page.loadWeb(cx); expect(page.waiting).toBe(0); page.fetch(cx); await new Promise(r => setTimeout(r)); await flush(); expect(dropped).toBe(0); const curl = copies.find(c => c[0] === "curl.exe")[1]; expect(curl.slice(0, 2)).toEqual(["-q", "-g"]);
   const gone = new Page("D:/p/b.md", { button() {}, follows() {} }); copies = []; gone.blocks = [{ type: "images", images: Array.from({ length: 60 }, (_, i) => ({ src: `n${i}.png` })) }];
   gone.fetch(cx); await new Promise(r => setTimeout(r)); gone.close(); await flush(); expect(copies.length).toBe(6); copyGate = null; made = was;
 });
