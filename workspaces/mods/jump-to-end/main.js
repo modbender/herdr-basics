@@ -35,7 +35,8 @@ function programInk(theme, background) {
 }
 
 const WIDTH = 78, HEIGHT = 28;
-const shown = new Map(); // by pane: { id, x, y } of its open button
+// By pane: { id, x, y } of its open button. On globalThis, so that sessions running different loads of this file share it.
+const shown = globalThis.latestButtons ??= new Map();
 const drop = pane => { const open = shown.get(pane); shown.delete(pane); if (open) closeOverlay(open.id); };
 const scrolledUp = p => p?.terminal && p.scroll?.from_bottom > 0 && p.tab === focused()?.tab && !panes().some(o => o.tab === p.tab && o.zoomed && o.pane !== p.pane);
 
@@ -106,7 +107,7 @@ export default class JumpToEnd extends View {
     if (!checking() && shown.has(pane) !== Boolean(scrolledUp(p))) cx.timer.after(0, () => this.latest(panes().find(p => p.pane === pane)));
     // A program that sets no title leaves the terminal's address ("t16"): that isn't a name.
     const title = p.title && p.title !== p.terminal && !/^t\d+$/.test(p.title) ? p.title : null;
-    const name = p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || title || p.program?.name || "terminal";
+    const name = p.name || (p.mod && title && title[0].toUpperCase() + title.slice(1)) || ((p.program?.agent || p.program?.shell) && p.program.name) || title || p.program?.name || "terminal";
     const pic = icon(p.program, 14, p.focused ? t.foreground : t.dim);
     const st = p.status;
     return h_flex()

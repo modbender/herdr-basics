@@ -202,10 +202,10 @@ export class Page {
     const id = `viewer-md-${this.path}`;
     if (!this.blocks) return div().flex_1(); // for a moment
     return v_flex().flex_1().min_h(0)
-      .when(this.contents, d => d.child(v_flex().id("viewer-contents").flex_none().h(Math.min(260, 20 + 22 * this.headings.length)).px(20).py(8).gap(2).border_b(1).border_color(t.border).overflow_y_scrollbar()
+      .when(this.contents, d => d.child(v_flex().id("viewer-contents").flex_none().h(Math.min(260, 20 + 22 * this.headings.length)).px(20).py(8).gap(2).border_b(1).border_color(t.border).overflow_y_scrollbar().mode("always")
         .children(this.headings.map((h, i) => div().id(`viewer-h-${i}`).flex_none().h(20).pl(14 * (h.depth - 1)).truncate().text_size(12.5).text_color(h.depth < 3 ? t.foreground : t.muted).cursor_pointer().hover(s => s.text_color(t.accent))
           .on_click((_e, cx) => this.goTo(h.top, cx)).child(h.title)))))
-      .child(v_flex().id(id).flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
+      .child(v_flex().id(id).flex_1().min_h(0).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         .children(this.blocks.map((b, i) => div().flex_none().px(20).pt(i ? 5 : 12).pb(i === this.blocks.length - 1 ? 24 : 5).child(this.block(b, `b${i}`, t)))));
   }
 }
